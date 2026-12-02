@@ -62,7 +62,7 @@ async function verifyDiscord(request, body, publicKey) {
       new TextEncoder().encode(timestamp + body)
     );
   } catch (error) {
-    console.error("Signature verification error:", error.message);
+    console.error("Signature error:", error.message);
     return false;
   }
 }
@@ -81,26 +81,42 @@ async function registerCommands(env) {
   );
 }
 
-function reply(content) {
-  return Response.json({
-    type: 4,
-    data: {
-      content,
-      flags: 64
-    }
+async function editOriginal(interaction, env, content) {
+  const url =
+    `${DISCORD_API}/webhooks/${env.APPLICATION_ID}/` +
+    `${interaction.token}/messages/@original`;
+
+  const response = await fetch(url, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ content })
   });
+
+  if (!response.ok) {
+    console.error(
+      "DISCORD EDIT ERROR:",
+      response.status,
+      (await response.text()).slice(0, 500)
+    );
+  }
 }
 
-async function handleCommand(interaction, env) {
-  const command = interaction.data.name;
-  const name = interaction.data.options?.[0]?.value;
-
-  if (!name) {
-    return reply("Please enter a Roblox username or display name.");
-  }
-
+async function processCommand(interaction, env) {
   try {
-    // Retrieve Google Apps Script data
+    const command = interaction.data.name;
+    const name = interaction.data.options?.[0]?.value;
+
+    if (!name) {
+      await editOriginal(
+        interaction,
+        env,
+        "Please enter a Roblox username or display name."
+      );
+      return;
+    }
+
     const apiUrl = `${env.APPS_SCRIPT_URL}?api=stats`;
     const response = await fetch(apiUrl);
 
@@ -109,6 +125,7 @@ async function handleCommand(interaction, env) {
       "APPS SCRIPT CONTENT TYPE:",
       response.headers.get("content-type")
     );
+    console.log("APPS SCRIPT FINAL URL:", response.url);
 
     const responseText = await response.text();
 
@@ -127,18 +144,23 @@ async function handleCommand(interaction, env) {
       data = JSON.parse(responseText);
     } catch (error) {
       throw new Error(
-        "Apps Script did not return valid JSON: " + error.message
+        "Apps Script returned HTML or invalid JSON: " + error.message
       );
     }
 
     if (data.ready === false) {
-      return reply("Clan data is not ready yet. Please try again later.");
+      await editOriginal(
+        interaction,
+        env,
+        "Clan data is not ready yet. Please try again later."
+      );
+      return;
     }
 
     const members = data.members || data.leaderboard || [];
 
     if (!Array.isArray(members)) {
-      throw new Error("Apps Script returned an invalid members list.");
+      throw new Error("Invalid members list from Apps Script.");
     }
 
     const search = String(name).toLowerCase();
@@ -151,52 +173,62 @@ async function handleCommand(interaction, env) {
     });
 
     if (matches.length === 0) {
-      return reply(`I couldn't find ${name} in the SNOT clan leaderboard.`);
+      await editOriginal(
+        interaction,
+        env,
+        `I couldn't find ${name} in the SNOT clan leaderboard.`
+      );
+      return;
     }
 
     if (matches.length > 1) {
-      return reply(
+      await editOriginal(
+        interaction,
+        env,
         `Multiple members match ${name}. Please use their exact Roblox username.`
       );
+      return;
     }
 
     const member = matches[0];
-
+    const memberName = member.displayName || member.username;
     const rank = member.rank ?? "Unknown";
     const points = member.points ?? 0;
     const hourly = member.hourlyGain;
     const daily = member.dailyGain;
 
+    let result;
+
     if (command === "rank") {
-      return reply(
-        `🏆 ${member.displayName || member.username} is ranked #${rank} in SNOT.`
-      );
+      result = `🏆 ${memberName} is ranked #${rank} in SNOT.`;
+    } else if (command === "hourly") {
+      result = hourly == null
+        ? "Hourly gain is not available yet."
+        : `📈 ${memberName} gained ${Number(hourly).toLocaleString()} points in the last hour.`;
+    } else {
+      result =
+        `📊 SNOT Member Stats: ${memberName}\n` +
+        `🏆 Rank: #${rank}\n` +
+        `⭐ Points: ${Number(points).toLocaleString()}\n` +
+        `📈 Hourly gain: ${hourly == null ? "Collecting data" : Number(hourly).toLocaleString()}\n` +
+        `📅 Daily gain: ${daily == null ? "Collecting data" : Number(daily).toLocaleString()}`;
     }
 
-    if (command === "hourly") {
-      return reply(
-        hourly == null
-          ? "Hourly gain is not available yet."
-          : `📈 ${member.displayName || member.username} gained ${Number(hourly).toLocaleString()} points in the last hour.`
-      );
-    }
-
-    return reply(
-      `📊 SNOT Member Stats: ${member.displayName || member.username}\n` +
-      `🏆 Rank: #${rank}\n` +
-      `⭐ Points: ${Number(points).toLocaleString()}\n` +
-      `📈 Hourly gain: ${hourly == null ? "Collecting data" : Number(hourly).toLocaleString()}\n` +
-      `📅 Daily gain: ${daily == null ? "Collecting data" : Number(daily).toLocaleString()}`
-    );
+    await editOriginal(interaction, env, result);
 
   } catch (error) {
     console.error("COMMAND ERROR:", error.message || String(error));
-    return reply("Something went wrong while retrieving clan stats. Try again later.");
+
+    await editOriginal(
+      interaction,
+      env,
+      "Something went wrong while retrieving clan stats. Please try again later."
+    );
   }
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     // Browser health check
@@ -218,7 +250,6 @@ export default {
       );
     }
 
-    // Discord interactions
     if (request.method !== "POST") {
       return new Response("Not found", { status: 404 });
     }
@@ -226,22 +257,26 @@ export default {
     const body = await request.text();
 
     if (!await verifyDiscord(request, body, env.DISCORD_PUBLIC_KEY)) {
-      console.error("Discord signature verification failed.");
       return new Response("Invalid request signature", { status: 401 });
     }
 
     const interaction = JSON.parse(body);
-
-    console.log("DISCORD INTERACTION TYPE:", interaction.type);
 
     // Discord PING verification
     if (interaction.type === 1) {
       return Response.json({ type: 1 });
     }
 
-    // Slash commands
+    // Slash commands: acknowledge immediately, process in background
     if (interaction.type === 2) {
-      return handleCommand(interaction, env);
+      ctx.waitUntil(processCommand(interaction, env));
+
+      return Response.json({
+        type: 5,
+        data: {
+          flags: 64
+        }
+      });
     }
 
     return new Response("Unsupported interaction", { status: 400 });
