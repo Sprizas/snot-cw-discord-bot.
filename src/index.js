@@ -2,49 +2,24 @@
 const DISCORD_API = "https://discord.com/api/v10";
 
 const COMMANDS = [
-  {
-    name: "rank",
-    description: "Check a clan member's position",
-    options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }]
-  },
-  {
-    name: "hourly",
-    description: "Check a clan member's hourly gain",
-    options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }]
-  },
-  {
-    name: "stats",
-    description: "Check a clan member's full stats",
-    options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }]
-  },
-  {
-    name: "rubies",
-    description: "Check a member's Rubies balance and gains",
-    options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }]
-  },
-  {
-    name: "rubiesrank",
-    description: "Show the SNOT Rubies leaderboard"
-  },
-  {
-    name: "rubiesstats",
-    description: "Show the clan's Rubies statistics"
-  },
-  {
-    name: "rubiesdonations",
-    description: "Show today's Rubies increase leaderboard"
-  },
-  {
-    name: "daily",
-    description: "Check a member's Rubies increase today",
-    options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }]
-  }
+  { name: "rank", description: "Check a clan member's position", options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }] },
+  { name: "hourly", description: "Check a clan member's hourly gain", options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }] },
+  { name: "stats", description: "Check a clan member's full stats", options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }] },
+  { name: "rubies", description: "Check a member's Rubies balance and gains", options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }] },
+  { name: "rubiesrank", description: "Show the SNOT Rubies leaderboard" },
+  { name: "rubiesstats", description: "Show the clan's Rubies statistics" },
+  { name: "rubiesdonations", description: "Show today's Rubies increase leaderboard" },
+  { name: "daily", description: "Check a member's Rubies increase today", options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }] }
 ];
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, X-Setup-Key"
+};
+
 function hexToBytes(hex) {
-  return new Uint8Array(
-    hex.match(/.{1,2}/g).map(byte => parseInt(byte, 16))
-  );
+  return new Uint8Array(hex.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
 }
 
 async function verifyDiscord(request, body, publicKey) {
@@ -75,38 +50,27 @@ async function verifyDiscord(request, body, publicKey) {
 }
 
 async function registerCommands(env) {
-  return fetch(
-    `${DISCORD_API}/applications/${env.APPLICATION_ID}/commands`,
-    {
-      method: "PUT",
-      headers: {
-        Authorization: `Bot ${env.BOT_TOKEN}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(COMMANDS)
-    }
-  );
+  return fetch(`${DISCORD_API}/applications/${env.APPLICATION_ID}/commands`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bot ${env.BOT_TOKEN}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(COMMANDS)
+  });
 }
 
 async function editOriginal(interaction, env, content) {
-  const url =
-    `${DISCORD_API}/webhooks/${env.APPLICATION_ID}/` +
-    `${interaction.token}/messages/@original`;
+  const url = `${DISCORD_API}/webhooks/${env.APPLICATION_ID}/${interaction.token}/messages/@original`;
 
   const response = await fetch(url, {
     method: "PATCH",
-    headers: {
-      "Content-Type": "application/json"
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content: String(content).slice(0, 1990) })
   });
 
   if (!response.ok) {
-    console.error(
-      "DISCORD EDIT ERROR:",
-      response.status,
-      (await response.text()).slice(0, 500)
-    );
+    console.error("DISCORD EDIT ERROR:", response.status, (await response.text()).slice(0, 500));
   }
 }
 
@@ -116,107 +80,75 @@ async function fetchClanData(env, api) {
   url.searchParams.set("api", api);
 
   const response = await fetch(url);
-
-  console.log("APPS SCRIPT STATUS:", response.status);
-  console.log("APPS SCRIPT FINAL URL:", response.url);
-
   const responseText = await response.text();
 
+  console.log("APPS SCRIPT STATUS:", response.status);
   console.log("APPS SCRIPT RESPONSE:", responseText.slice(0, 1000));
 
-  if (!response.ok) {
-    throw new Error(`Apps Script HTTP ${response.status}`);
-  }
+  if (!response.ok) throw new Error(`Apps Script HTTP ${response.status}`);
 
   let data;
-
   try {
     data = JSON.parse(responseText);
-  } catch (error) {
-    throw new Error("Apps Script returned invalid JSON: " + error.message);
+  } catch {
+    throw new Error("Apps Script returned invalid JSON.");
   }
 
-  if (data.ready === false) {
-    throw new Error("Clan data is not ready yet.");
-  }
+  if (data.ready === false) throw new Error("Clan data is not ready yet.");
 
   return data;
 }
 
 function formatNumber(value) {
-  if (value == null || !Number.isFinite(Number(value))) {
-    return "Collecting data";
-  }
-
+  if (value == null || !Number.isFinite(Number(value))) return "Collecting data";
   return Number(value).toLocaleString("en-US");
 }
 
-function getUsername(member) {
+function username(member) {
   return String(member.username || member.n || "").trim();
 }
 
-function getDisplayName(member) {
-  return String(member.displayName || member.d || getUsername(member)).trim();
+function displayName(member) {
+  return String(member.displayName || member.d || username(member)).trim();
 }
 
-function getMemberRubies(member) {
+function rubies(member) {
   return Number(member.rubies ?? member.balance ?? member.c ?? 0);
 }
 
-function getMemberPoints(member) {
+function points(member) {
   return Number(member.points ?? member.p ?? 0);
 }
 
 function findMember(members, name) {
   const search = String(name).toLowerCase().trim();
 
-  const matches = members.filter(member => {
-    return (
-      getUsername(member).toLowerCase() === search ||
-      getDisplayName(member).toLowerCase() === search
-    );
-  });
+  const matches = members.filter(member =>
+    username(member).toLowerCase() === search ||
+    displayName(member).toLowerCase() === search
+  );
 
-  if (matches.length === 0) {
-    return { error: `I couldn't find ${name} in the SNOT clan leaderboard.` };
-  }
-
-  if (matches.length > 1) {
-    return {
-      error: `Multiple members match ${name}. Please use their exact Roblox username.`
-    };
-  }
+  if (!matches.length) return { error: `I couldn't find ${name} in the SNOT clan leaderboard.` };
+  if (matches.length > 1) return { error: `Multiple members match ${name}. Please use their exact Roblox username.` };
 
   return { member: matches[0] };
 }
 
-function getTodayGain(member, todayGains) {
-  const username = getUsername(member).toLowerCase();
-  const displayName = getDisplayName(member).toLowerCase();
+function todayGain(member, entries) {
+  const user = username(member).toLowerCase();
+  const display = displayName(member).toLowerCase();
 
-  const entry = (todayGains || []).find(item => {
-    return (
-      getUsername(item).toLowerCase() === username ||
-      getDisplayName(item).toLowerCase() === displayName
-    );
-  });
-
-  if (entry) {
-    return entry.todayGain ?? entry.gain ?? entry.rubiesGain ?? entry.amount ?? null;
-  }
-
-  return member.todayGain ?? null;
-}
-
-function getSortedRubiesMembers(data) {
-  const members = Array.isArray(data.members) ? data.members : [];
-
-  return [...members].sort(
-    (a, b) => getMemberRubies(b) - getMemberRubies(a)
+  const entry = (entries || []).find(item =>
+    username(item).toLowerCase() === user ||
+    displayName(item).toLowerCase() === display
   );
+
+  return entry
+    ? entry.todayGain ?? entry.gain ?? entry.rubiesGain ?? entry.amount ?? null
+    : member.todayGain ?? null;
 }
 
-async function processPointsCommand(command, name, interaction, env) {
+async function processPoints(command, name, interaction, env) {
   if (!name) {
     await editOriginal(interaction, env, "Please enter a Roblox username or display name.");
     return;
@@ -225,21 +157,17 @@ async function processPointsCommand(command, name, interaction, env) {
   const data = await fetchClanData(env, "stats");
   const members = data.members || data.leaderboard || [];
 
-  if (!Array.isArray(members)) {
-    throw new Error("Invalid members list from Apps Script.");
-  }
+  if (!Array.isArray(members)) throw new Error("Invalid members list.");
 
-  const result = findMember(members, name);
-
-  if (result.error) {
-    await editOriginal(interaction, env, result.error);
+  const found = findMember(members, name);
+  if (found.error) {
+    await editOriginal(interaction, env, found.error);
     return;
   }
 
-  const member = result.member;
-  const memberName = getDisplayName(member);
+  const member = found.member;
+  const memberName = displayName(member);
   const rank = member.rank ?? "Unknown";
-  const points = getMemberPoints(member);
   const hourly = member.hourlyGain;
   const daily = member.dailyGain;
 
@@ -253,9 +181,9 @@ async function processPointsCommand(command, name, interaction, env) {
       : `📈 ${memberName} gained ${formatNumber(hourly)} points in the last hour.`;
   } else {
     message =
-      `📊 SNOT Member Stats: ${memberName}\n` +
+      `📊 **SNOT Member Stats: ${memberName}**\n` +
       `🏆 Rank: #${rank}\n` +
-      `⭐ Points: ${formatNumber(points)}\n` +
+      `⭐ Points: ${formatNumber(points(member))}\n` +
       `📈 Hourly gain: ${formatNumber(hourly)}\n` +
       `📅 Daily gain: ${formatNumber(daily)}`;
   }
@@ -263,13 +191,13 @@ async function processPointsCommand(command, name, interaction, env) {
   await editOriginal(interaction, env, message);
 }
 
-async function processRubiesCommand(command, name, interaction, env) {
+async function processRubies(command, name, interaction, env) {
   const data = await fetchClanData(env, "rubies");
   const members = Array.isArray(data.members) ? data.members : [];
-  const sorted = getSortedRubiesMembers(data);
+  const sorted = [...members].sort((a, b) => rubies(b) - rubies(a));
 
   if (command === "rubiesstats") {
-    const message =
+    await editOriginal(interaction, env,
       `💎 **SNOT Rubies Statistics**\n` +
       `💰 Clan Rubies: ${formatNumber(data.rubies)}\n` +
       `🌍 Global Rank: #${data.globalRank ?? "Unknown"}\n` +
@@ -277,9 +205,8 @@ async function processRubiesCommand(command, name, interaction, env) {
       `👥 Members: ${data.memberCount ?? members.length}\n` +
       `📈 Hourly increase: ${formatNumber(data.hourlyGain)}\n` +
       `📅 Daily increase: ${formatNumber(data.dailyGain)}\n` +
-      `🌅 Today's increase: ${formatNumber(data.todayGain)}`;
-
-    await editOriginal(interaction, env, message);
+      `🌅 Today's increase: ${formatNumber(data.todayGain)}`
+    );
     return;
   }
 
@@ -290,52 +217,38 @@ async function processRubiesCommand(command, name, interaction, env) {
     }
 
     const lines = sorted.slice(0, 20).map((member, index) =>
-      `**${index + 1}.** ${getDisplayName(member)} — 💎 ${formatNumber(getMemberRubies(member))}`
+      `**${index + 1}.** ${displayName(member)} — 💎 ${formatNumber(rubies(member))}`
     );
 
-    await editOriginal(
-      interaction,
-      env,
-      `💎 **SNOT Rubies Leaderboard**\n${lines.join("\n")}`
-    );
+    await editOriginal(interaction, env, `💎 **SNOT Rubies Leaderboard**\n${lines.join("\n")}`);
     return;
   }
 
   if (command === "rubiesdonations") {
     if (data.todayBaselineAvailable === false) {
-      await editOriginal(
-        interaction,
-        env,
-        "⏳ Today's Rubies increase leaderboard is not ready yet. It needs a snapshot from before midnight in the Europe/Vilnius timezone."
+      await editOriginal(interaction, env,
+        "⏳ Today's Rubies increase leaderboard is not ready. A snapshot from before midnight Europe/Vilnius is needed."
       );
       return;
     }
 
-    const todayGains = Array.isArray(data.todayGains) ? data.todayGains : [];
-
     const entries = members.map(member => ({
       member,
-      gain: getTodayGain(member, todayGains)
+      gain: todayGain(member, data.todayGains)
     })).filter(entry => entry.gain != null);
 
     if (!entries.length) {
-      await editOriginal(
-        interaction,
-        env,
-        "⏳ Today's Rubies increase data is still being collected."
-      );
+      await editOriginal(interaction, env, "⏳ Today's Rubies increase data is still being collected.");
       return;
     }
 
     entries.sort((a, b) => Number(b.gain) - Number(a.gain));
 
     const lines = entries.slice(0, 20).map((entry, index) =>
-      `**${index + 1}.** ${getDisplayName(entry.member)} — 💎 +${formatNumber(entry.gain)}`
+      `**${index + 1}.** ${displayName(entry.member)} — 💎 +${formatNumber(entry.gain)}`
     );
 
-    await editOriginal(
-      interaction,
-      env,
+    await editOriginal(interaction, env,
       `📅 **SNOT Today's Rubies Increase**\nSince 00:00 Europe/Vilnius\n${lines.join("\n")}\n\n*Based on balance changes, not verified donations.*`
     );
     return;
@@ -346,31 +259,26 @@ async function processRubiesCommand(command, name, interaction, env) {
     return;
   }
 
-  const result = findMember(members, name);
-
-  if (result.error) {
-    await editOriginal(interaction, env, result.error);
+  const found = findMember(members, name);
+  if (found.error) {
+    await editOriginal(interaction, env, found.error);
     return;
   }
 
-  const member = result.member;
-  const memberName = getDisplayName(member);
+  const member = found.member;
+  const memberName = displayName(member);
 
   if (command === "daily") {
     if (data.todayBaselineAvailable === false) {
-      await editOriginal(
-        interaction,
-        env,
-        "⏳ Today's Rubies increase is not available yet. The tracker needs a snapshot from before midnight in the Europe/Vilnius timezone."
+      await editOriginal(interaction, env,
+        "⏳ Today's Rubies increase is not available yet. A snapshot from before midnight Europe/Vilnius is needed."
       );
       return;
     }
 
-    const gain = getTodayGain(member, data.todayGains);
+    const gain = todayGain(member, data.todayGains);
 
-    await editOriginal(
-      interaction,
-      env,
+    await editOriginal(interaction, env,
       gain == null
         ? `⏳ Today's Rubies increase for ${memberName} is still being collected.`
         : `📅 **${memberName} — Today's Rubies Increase**\n💎 +${formatNumber(gain)} Rubies since 00:00 Europe/Vilnius\n\n*Based on balance changes, not verified donations.*`
@@ -380,20 +288,17 @@ async function processRubiesCommand(command, name, interaction, env) {
 
   if (command === "rubies") {
     const rank = sorted.findIndex(item =>
-      getUsername(item).toLowerCase() === getUsername(member).toLowerCase()
+      username(item).toLowerCase() === username(member).toLowerCase()
     ) + 1;
 
-    const todayGain = getTodayGain(member, data.todayGains);
-
-    const message =
+    await editOriginal(interaction, env,
       `💎 **${memberName} — Rubies Stats**\n` +
       `🏆 Rubies Rank: #${rank || "Unknown"}\n` +
-      `💰 Balance: ${formatNumber(getMemberRubies(member))}\n` +
+      `💰 Balance: ${formatNumber(rubies(member))}\n` +
       `📈 Hourly increase: ${formatNumber(member.hourlyGain)}\n` +
       `📅 Daily increase: ${formatNumber(member.dailyGain)}\n` +
-      `🌅 Today's increase: ${formatNumber(todayGain)}`;
-
-    await editOriginal(interaction, env, message);
+      `🌅 Today's increase: ${formatNumber(todayGain(member, data.todayGains))}`
+    );
   }
 }
 
@@ -402,36 +307,16 @@ async function processCommand(interaction, env) {
     const command = interaction.data.name;
     const name = interaction.data.options?.[0]?.value;
 
-    const pointsCommands = ["rank", "hourly", "stats"];
-
-    if (pointsCommands.includes(command)) {
-      await processPointsCommand(command, name, interaction, env);
-      return;
+    if (["rank", "hourly", "stats"].includes(command)) {
+      await processPoints(command, name, interaction, env);
+    } else if (["rubies", "rubiesrank", "rubiesstats", "rubiesdonations", "daily"].includes(command)) {
+      await processRubies(command, name, interaction, env);
+    } else {
+      await editOriginal(interaction, env, "Unknown command.");
     }
-
-    const rubiesCommands = [
-      "rubies",
-      "rubiesrank",
-      "rubiesstats",
-      "rubiesdonations",
-      "daily"
-    ];
-
-    if (rubiesCommands.includes(command)) {
-      await processRubiesCommand(command, name, interaction, env);
-      return;
-    }
-
-    await editOriginal(interaction, env, "Unknown command.");
-
   } catch (error) {
     console.error("COMMAND ERROR:", error.message || String(error));
-
-    await editOriginal(
-      interaction,
-      env,
-      "Something went wrong while retrieving clan stats. Please try again later."
-    );
+    await editOriginal(interaction, env, "Something went wrong while retrieving clan stats. Please try again later.");
   }
 }
 
@@ -439,20 +324,34 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    // Hoppscotch CORS preflight
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: CORS_HEADERS
+      });
+    }
+
     if (url.pathname === "/" && request.method === "GET") {
       return new Response("SNOT CW Discord Bot is running.");
     }
 
     if (url.pathname === "/register" && request.method === "POST") {
       if (request.headers.get("X-Setup-Key") !== env.SETUP_SECRET) {
-        return new Response("Unauthorized", { status: 401 });
+        return new Response("Unauthorized", {
+          status: 401,
+          headers: CORS_HEADERS
+        });
       }
 
       const result = await registerCommands(env);
 
       return new Response(
         result.ok ? "Discord commands registered!" : await result.text(),
-        { status: result.ok ? 200 : 500 }
+        {
+          status: result.ok ? 200 : 500,
+          headers: CORS_HEADERS
+        }
       );
     }
 
@@ -474,7 +373,6 @@ export default {
 
     if (interaction.type === 2) {
       ctx.waitUntil(processCommand(interaction, env));
-
       return Response.json({ type: 5 });
     }
 
