@@ -1,10 +1,12 @@
 
 const DISCORD_API = "https://discord.com/api/v10";
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, X-Setup-Key"
 };
+
 const COMMANDS = [
   {
     name: "rank",
@@ -71,7 +73,7 @@ async function verifyDiscord(request, body, publicKey) {
 }
 
 async function registerCommands(env) {
-  const response = await fetch(
+  return await fetch(
     `${DISCORD_API}/applications/${env.APPLICATION_ID}/commands`,
     {
       method: "PUT",
@@ -82,8 +84,6 @@ async function registerCommands(env) {
       body: JSON.stringify(COMMANDS)
     }
   );
-
-  return response;
 }
 
 function reply(content) {
@@ -100,59 +100,69 @@ async function handleCommand(interaction, env) {
   const command = interaction.data.name;
   const name = interaction.data.options?.[0]?.value;
 
-  if (!name) return reply("Please enter a Roblox username or display name.");
+  if (!name) {
+    return reply("Please enter a Roblox username or display name.");
+  }
 
   try {
     const response = await fetch(`${env.APPS_SCRIPT_URL}?api=stats`);
-    if (!response.ok) return reply("Could not retrieve clan stats. Try again later.");
+
+    if (!response.ok) {
+      return reply("Could not retrieve clan stats. Try again later.");
+    }
 
     const data = await response.json();
 
-    const members =
-      data.members ||
-      data.leaderboard ||
-      data.memberLeaderboard ||
-      [];
+    const members = data.members || data.leaderboard || [];
+
+    const search = name.toLowerCase();
 
     const matches = members.filter(member => {
-      const username = String(member.username || member.name || "").toLowerCase();
-      const displayName = String(member.displayName || member.display_name || "").toLowerCase();
-      const search = name.toLowerCase();
+      const username = String(member.username || "").toLowerCase();
+      const displayName = String(member.displayName || "").toLowerCase();
 
       return username === search || displayName === search;
     });
 
     if (matches.length === 0) {
-      return reply(`I couldn't find **${name}** in the SNOT clan leaderboard.`);
+      return reply(`I couldn't find ${name} in the SNOT clan leaderboard.`);
     }
 
     if (matches.length > 1) {
-      return reply(`I found multiple members matching **${name}**. Please use their exact Roblox username.`);
+      return reply(
+        `Multiple members match ${name}. Please use their exact Roblox username.`
+      );
     }
 
     const member = matches[0];
-    const rank = member.rank ?? member.position ?? member.place ?? "Unknown";
-    const points = member.points ?? member.clan_points ?? 0;
-    const hourly = member.hourlyGain ?? member.hourly_gain ?? member.hourly ?? 0;
-    const daily = member.dailyGain ?? member.daily_gain ?? member.daily ?? 0;
+
+    const rank = member.rank ?? "Unknown";
+    const points = member.points ?? 0;
+    const hourly = member.hourlyGain;
+    const daily = member.dailyGain;
 
     if (command === "rank") {
-      return reply(`🏆 **${name}** is ranked **#${rank}** in SNOT.`);
+      return reply(`🏆 ${member.displayName} is ranked #${rank} in SNOT.`);
     }
 
     if (command === "hourly") {
-      return reply(`📈 **${name}** gained **${Number(hourly).toLocaleString()}** points in the last hour.`);
+      return reply(
+        hourly === null || hourly === undefined
+          ? "Hourly gain is not available yet."
+          : `📈 ${member.displayName} gained ${Number(hourly).toLocaleString()} points in the last hour.`
+      );
     }
 
     return reply(
-      `📊 **SNOT Member Stats: ${name}**\n` +
-      `🏆 Rank: **#${rank}**\n` +
-      `⭐ Points: **${Number(points).toLocaleString()}**\n` +
-      `📈 Hourly gain: **${Number(hourly).toLocaleString()}**\n` +
-      `📅 Daily gain: **${Number(daily).toLocaleString()}**`
+      `📊 SNOT Member Stats: ${member.displayName}\n` +
+      `🏆 Rank: #${rank}\n` +
+      `⭐ Points: ${Number(points).toLocaleString()}\n` +
+      `📈 Hourly gain: ${hourly == null ? "Collecting data" : Number(hourly).toLocaleString()}\n` +
+      `📅 Daily gain: ${daily == null ? "Collecting data" : Number(daily).toLocaleString()}`
     );
+
   } catch (error) {
-    return reply("Something went wrong while retrieving clan stats. Please try again later.");
+    return reply("Something went wrong while retrieving clan stats. Try again later.");
   }
 }
 
@@ -160,19 +170,35 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: CORS_HEADERS
+      });
+    }
+
     if (url.pathname === "/") {
-      return new Response("SNOT CW Discord Bot is running.");
+      return new Response("SNOT CW Discord Bot is running.", {
+        headers: CORS_HEADERS
+      });
     }
 
     if (url.pathname === "/register" && request.method === "POST") {
       if (request.headers.get("X-Setup-Key") !== env.SETUP_SECRET) {
-        return new Response("Unauthorized", { status: 401 });
+        return new Response("Unauthorized", {
+          status: 401,
+          headers: CORS_HEADERS
+        });
       }
 
       const result = await registerCommands(env);
+
       return new Response(
         result.ok ? "Discord commands registered!" : await result.text(),
-        { status: result.ok ? 200 : 500 }
+        {
+          status: result.ok ? 200 : 500,
+          headers: CORS_HEADERS
+        }
       );
     }
 
