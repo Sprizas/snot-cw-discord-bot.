@@ -1,12 +1,6 @@
 
 const DISCORD_API = "https://discord.com/api/v10";
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, X-Setup-Key"
-};
-
 const COMMANDS = [
   {
     name: "rank",
@@ -50,7 +44,7 @@ async function verifyDiscord(request, body, publicKey) {
   const signature = request.headers.get("X-Signature-Ed25519");
   const timestamp = request.headers.get("X-Signature-Timestamp");
 
-  if (!signature || !timestamp) return false;
+  if (!signature || !timestamp || !publicKey) return false;
 
   try {
     const key = await crypto.subtle.importKey(
@@ -67,13 +61,14 @@ async function verifyDiscord(request, body, publicKey) {
       hexToBytes(signature),
       new TextEncoder().encode(timestamp + body)
     );
-  } catch {
+  } catch (error) {
+    console.error("Signature verification error:", error);
     return false;
   }
 }
 
 async function registerCommands(env) {
-  return await fetch(
+  return fetch(
     `${DISCORD_API}/applications/${env.APPLICATION_ID}/commands`,
     {
       method: "PUT",
@@ -112,9 +107,7 @@ async function handleCommand(interaction, env) {
     }
 
     const data = await response.json();
-
     const members = data.members || data.leaderboard || [];
-
     const search = name.toLowerCase();
 
     const matches = members.filter(member => {
@@ -135,7 +128,6 @@ async function handleCommand(interaction, env) {
     }
 
     const member = matches[0];
-
     const rank = member.rank ?? "Unknown";
     const points = member.points ?? 0;
     const hourly = member.hourlyGain;
@@ -147,7 +139,7 @@ async function handleCommand(interaction, env) {
 
     if (command === "hourly") {
       return reply(
-        hourly === null || hourly === undefined
+        hourly == null
           ? "Hourly gain is not available yet."
           : `📈 ${member.displayName} gained ${Number(hourly).toLocaleString()} points in the last hour.`
       );
@@ -162,6 +154,7 @@ async function handleCommand(interaction, env) {
     );
 
   } catch (error) {
+    console.error("Command error:", error);
     return reply("Something went wrong while retrieving clan stats. Try again later.");
   }
 }
@@ -170,38 +163,26 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    if (request.method === "OPTIONS") {
-      return new Response(null, {
-        status: 204,
-        headers: CORS_HEADERS
-      });
+    // Browser health check only
+    if (url.pathname === "/" && request.method === "GET") {
+      return new Response("SNOT CW Discord Bot is running.");
     }
 
-    if (url.pathname === "/") {
-      return new Response("SNOT CW Discord Bot is running.", {
-        headers: CORS_HEADERS
-      });
-    }
-
+    // Register slash commands
     if (url.pathname === "/register" && request.method === "POST") {
       if (request.headers.get("X-Setup-Key") !== env.SETUP_SECRET) {
-        return new Response("Unauthorized", {
-          status: 401,
-          headers: CORS_HEADERS
-        });
+        return new Response("Unauthorized", { status: 401 });
       }
 
       const result = await registerCommands(env);
 
       return new Response(
         result.ok ? "Discord commands registered!" : await result.text(),
-        {
-          status: result.ok ? 200 : 500,
-          headers: CORS_HEADERS
-        }
+        { status: result.ok ? 200 : 500 }
       );
     }
 
+    // Discord interactions must be POST requests
     if (request.method !== "POST") {
       return new Response("Not found", { status: 404 });
     }
@@ -209,16 +190,20 @@ export default {
     const body = await request.text();
 
     if (!await verifyDiscord(request, body, env.DISCORD_PUBLIC_KEY)) {
+      console.error("Discord signature verification failed.");
       return new Response("Invalid request signature", { status: 401 });
     }
 
     const interaction = JSON.parse(body);
-console.log("DISCORD INTERACTION TYPE:", interaction.type);
-console.log("DISCORD INTERACTION:", JSON.stringify(interaction));
+
+    console.log("DISCORD INTERACTION TYPE:", interaction.type);
+
+    // Discord PING verification
     if (interaction.type === 1) {
       return Response.json({ type: 1 });
     }
 
+    // Slash commands
     if (interaction.type === 2) {
       return handleCommand(interaction, env);
     }
