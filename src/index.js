@@ -273,9 +273,6 @@ export default {
 
       return Response.json({
         type: 5,
-        data: {
-          flags: 64
-        }
       });
     }
 
