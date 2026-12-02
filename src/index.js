@@ -213,7 +213,8 @@ export default {
     }
 
     const interaction = JSON.parse(body);
-
+console.log("DISCORD INTERACTION TYPE:", interaction.type);
+console.log("DISCORD INTERACTION:", JSON.stringify(interaction));
     if (interaction.type === 1) {
       return Response.json({ type: 1 });
     }
