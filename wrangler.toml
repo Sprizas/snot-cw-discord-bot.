@@ -5,7 +5,7 @@ compatibility_date = "2026-12-02"
 
 [vars]
 APPLICATION_ID = "1577448825986093116"
-APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwL6CMpAYX_n-k_flWSHeIeYnjI7QPhB_PZpOy1aPWAq7IO3nv-r4XYW3kg_4Rj-zt1oQ/exec"
+APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxK_qnLdWlSTfCJb8Wlp1HH6oGgbwdOEGxSxbntigwRu4ZHeK-rSMkGKudzyJjQ_sEk6g/exec"
 
 [observability.logs]
 enabled = true
