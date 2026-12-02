@@ -1,3 +1,4 @@
+
 name = "snot-cw-discord-bot"
 main = "src/index.js"
 compatibility_date = "2026-12-02"
@@ -5,3 +6,17 @@ compatibility_date = "2026-12-02"
 [vars]
 APPLICATION_ID = "1577448825986093116"
 APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwL6CMpAYX_n-k_flWSHeIeYnjI7QPhB_PZpOy1aPWAq7IO3nv-r4XYW3kg_4Rj-zt1oQ/exec"
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true
+
+[observability.traces]
+enabled = false
+head_sampling_rate = 1
+persist = true
+
+[observability.issue_detection]
+enabled = false
