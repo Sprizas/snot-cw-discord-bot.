@@ -1,0 +1,1 @@
+# snot-cw-discord-bot.
