@@ -62,7 +62,7 @@ async function verifyDiscord(request, body, publicKey) {
       new TextEncoder().encode(timestamp + body)
     );
   } catch (error) {
-    console.error("Signature verification error:", error);
+    console.error("Signature verification error:", error.message);
     return false;
   }
 }
@@ -100,15 +100,48 @@ async function handleCommand(interaction, env) {
   }
 
   try {
-    const response = await fetch(`${env.APPS_SCRIPT_URL}?api=stats`);
+    // Retrieve Google Apps Script data
+    const apiUrl = `${env.APPS_SCRIPT_URL}?api=stats`;
+    const response = await fetch(apiUrl);
+
+    console.log("APPS SCRIPT STATUS:", response.status);
+    console.log(
+      "APPS SCRIPT CONTENT TYPE:",
+      response.headers.get("content-type")
+    );
+
+    const responseText = await response.text();
+
+    console.log(
+      "APPS SCRIPT RESPONSE:",
+      responseText.slice(0, 1000)
+    );
 
     if (!response.ok) {
-      return reply("Could not retrieve clan stats. Try again later.");
+      throw new Error(`Apps Script HTTP ${response.status}`);
     }
 
-    const data = await response.json();
+    let data;
+
+    try {
+      data = JSON.parse(responseText);
+    } catch (error) {
+      throw new Error(
+        "Apps Script did not return valid JSON: " + error.message
+      );
+    }
+
+    if (data.ready === false) {
+      return reply("Clan data is not ready yet. Please try again later.");
+    }
+
     const members = data.members || data.leaderboard || [];
-    const search = name.toLowerCase();
+
+    if (!Array.isArray(members)) {
+      throw new Error("Apps Script returned an invalid members list.");
+    }
+
+    const search = String(name).toLowerCase();
 
     const matches = members.filter(member => {
       const username = String(member.username || "").toLowerCase();
@@ -128,25 +161,28 @@ async function handleCommand(interaction, env) {
     }
 
     const member = matches[0];
+
     const rank = member.rank ?? "Unknown";
     const points = member.points ?? 0;
     const hourly = member.hourlyGain;
     const daily = member.dailyGain;
 
     if (command === "rank") {
-      return reply(`🏆 ${member.displayName} is ranked #${rank} in SNOT.`);
+      return reply(
+        `🏆 ${member.displayName || member.username} is ranked #${rank} in SNOT.`
+      );
     }
 
     if (command === "hourly") {
       return reply(
         hourly == null
           ? "Hourly gain is not available yet."
-          : `📈 ${member.displayName} gained ${Number(hourly).toLocaleString()} points in the last hour.`
+          : `📈 ${member.displayName || member.username} gained ${Number(hourly).toLocaleString()} points in the last hour.`
       );
     }
 
     return reply(
-      `📊 SNOT Member Stats: ${member.displayName}\n` +
+      `📊 SNOT Member Stats: ${member.displayName || member.username}\n` +
       `🏆 Rank: #${rank}\n` +
       `⭐ Points: ${Number(points).toLocaleString()}\n` +
       `📈 Hourly gain: ${hourly == null ? "Collecting data" : Number(hourly).toLocaleString()}\n` +
@@ -154,7 +190,7 @@ async function handleCommand(interaction, env) {
     );
 
   } catch (error) {
-    console.error("Command error:", error);
+    console.error("COMMAND ERROR:", error.message || String(error));
     return reply("Something went wrong while retrieving clan stats. Try again later.");
   }
 }
@@ -163,7 +199,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Browser health check only
+    // Browser health check
     if (url.pathname === "/" && request.method === "GET") {
       return new Response("SNOT CW Discord Bot is running.");
     }
@@ -182,7 +218,7 @@ export default {
       );
     }
 
-    // Discord interactions must be POST requests
+    // Discord interactions
     if (request.method !== "POST") {
       return new Response("Not found", { status: 404 });
     }
