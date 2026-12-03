@@ -1,24 +1,36 @@
 
 const DISCORD_API = "https://discord.com/api/v10";
 
+const MEMBER_OPTIONS = [
+  {
+    name: "user",
+    description: "Select a linked Discord user",
+    type: 6,
+    required: false
+  },
+  {
+    name: "name",
+    description: "Roblox username or display name (manual)",
+    type: 3,
+    required: false
+  }
+];
+
 const COMMANDS = [
   {
     name: "rank",
     description: "Check a clan member's position",
-    options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }]
+    options: MEMBER_OPTIONS
   },
   {
     name: "hourly",
     description: "Check a clan member's hourly gain",
-    options: [
-      { name: "user", description: "Select a linked Discord user", type: 6, required: false },
-      { name: "name", description: "Roblox username or display name (manual)", type: 3, required: false }
-    ]
+    options: MEMBER_OPTIONS
   },
   {
     name: "stats",
     description: "Check a clan member's full stats",
-    options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }]
+    options: MEMBER_OPTIONS
   },
   {
     name: "hourlyrank",
@@ -27,7 +39,7 @@ const COMMANDS = [
   {
     name: "rubies",
     description: "Check a member's Rubies balance and gains",
-    options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }]
+    options: MEMBER_OPTIONS
   },
   {
     name: "rubiesrank",
@@ -44,7 +56,7 @@ const COMMANDS = [
   {
     name: "daily",
     description: "Check a member's Rubies increase today",
-    options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }]
+    options: MEMBER_OPTIONS
   }
 ];
 
@@ -204,6 +216,7 @@ function findMember(members, name) {
   return { member: matches[0] };
 }
 
+// Shared Hatch Tracker account-link lookup for all member commands.
 async function findLinkedRobloxUsername(env, discordId) {
   if (!discordId) return null;
 
@@ -221,6 +234,33 @@ async function findLinkedRobloxUsername(env, discordId) {
   return link?.username ? String(link.username).trim() : null;
 }
 
+// Resolve a Discord user to their linked Roblox username.
+// Manual Roblox name remains a fallback.
+async function resolveMemberName(env, selectedUserId, manualName, interaction) {
+  if (selectedUserId) {
+    const linkedUsername = await findLinkedRobloxUsername(
+      env,
+      selectedUserId
+    );
+
+    if (linkedUsername) {
+      return linkedUsername;
+    }
+
+    if (!manualName) {
+      await editOriginal(
+        interaction,
+        env,
+        "That Discord user hasn't linked a Roblox account with Hatch Tracker yet. They can use **/link username**, or you can enter a Roblox username manually using the **name** option."
+      );
+
+      return null;
+    }
+  }
+
+  return manualName ? String(manualName).trim() : null;
+}
+
 function todayGain(member, entries) {
   const user = username(member).toLowerCase();
   const display = displayName(member).toLowerCase();
@@ -235,7 +275,13 @@ function todayGain(member, entries) {
     : member.todayGain ?? null;
 }
 
-async function processPoints(command, name, interaction, env, selectedUserId = null) {
+async function processPoints(
+  command,
+  name,
+  selectedUserId,
+  interaction,
+  env
+) {
   const data = await fetchClanData(env, "stats");
   const members = data.members || data.leaderboard || [];
 
@@ -278,34 +324,22 @@ async function processPoints(command, name, interaction, env, selectedUserId = n
     return;
   }
 
-  // Resolve the selected Discord user's Roblox account for /hourly.
-  if (command === "hourly" && selectedUserId) {
-    const linkedUsername = await findLinkedRobloxUsername(
-      env,
-      selectedUserId
-    );
+  // Resolve Discord link for rank, hourly and stats.
+  name = await resolveMemberName(
+    env,
+    selectedUserId,
+    name,
+    interaction
+  );
 
-    if (linkedUsername) {
-      name = linkedUsername;
-    } else if (!name) {
+  if (!name) {
+    if (!selectedUserId) {
       await editOriginal(
         interaction,
         env,
-        "That Discord user hasn't linked a Roblox account with Hatch Tracker yet. They can use **/link username**, or you can enter a Roblox username manually using the **name** option."
+        "Please select a Discord user or enter a Roblox username."
       );
-      return;
     }
-    // If no link exists but a manual name was entered, use that instead.
-  }
-
-  if (!name) {
-    await editOriginal(
-      interaction,
-      env,
-      command === "hourly"
-        ? "Please select a Discord user or enter a Roblox username."
-        : "Please enter a Roblox username or display name."
-    );
     return;
   }
 
@@ -342,7 +376,13 @@ async function processPoints(command, name, interaction, env, selectedUserId = n
   await editOriginal(interaction, env, message);
 }
 
-async function processRubies(command, name, interaction, env) {
+async function processRubies(
+  command,
+  name,
+  selectedUserId,
+  interaction,
+  env
+) {
   const data = await fetchClanData(env, "rubies");
   const members = Array.isArray(data.members) ? data.members : [];
 
@@ -429,12 +469,22 @@ async function processRubies(command, name, interaction, env) {
     return;
   }
 
+  // Resolve Discord link for rubies and daily.
+  name = await resolveMemberName(
+    env,
+    selectedUserId,
+    name,
+    interaction
+  );
+
   if (!name) {
-    await editOriginal(
-      interaction,
-      env,
-      "Please enter a Roblox username or display name."
-    );
+    if (!selectedUserId) {
+      await editOriginal(
+        interaction,
+        env,
+        "Please select a Discord user or enter a Roblox username."
+      );
+    }
     return;
   }
 
@@ -496,8 +546,11 @@ async function processCommand(interaction, env) {
     const command = interaction.data.name;
     const options = interaction.data.options || [];
 
-    const name = options.find(option => option.name === "name")?.value || null;
-    const selectedUserId = options.find(option => option.name === "user")?.value || null;
+    const name =
+      options.find(option => option.name === "name")?.value || null;
+
+    const selectedUserId =
+      options.find(option => option.name === "user")?.value || null;
 
     if (
       ["rank", "hourly", "stats", "hourlyrank"].includes(command)
@@ -505,14 +558,20 @@ async function processCommand(interaction, env) {
       await processPoints(
         command,
         name,
+        selectedUserId,
         interaction,
-        env,
-        selectedUserId
+        env
       );
     } else if (
       ["rubies", "rubiesrank", "rubiesstats", "rubiesdonations", "daily"].includes(command)
     ) {
-      await processRubies(command, name, interaction, env);
+      await processRubies(
+        command,
+        name,
+        selectedUserId,
+        interaction,
+        env
+      );
     } else {
       await editOriginal(interaction, env, "Unknown command.");
     }
@@ -531,7 +590,6 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    // Hoppscotch CORS preflight
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
@@ -539,12 +597,10 @@ export default {
       });
     }
 
-    // Health check
     if (url.pathname === "/" && request.method === "GET") {
       return new Response("SNOT CW Discord Bot is running.");
     }
 
-    // Register Discord commands
     if (url.pathname === "/register" && request.method === "POST") {
       if (
         request.headers.get("X-Setup-Key") !== env.SETUP_SECRET
@@ -580,12 +636,10 @@ export default {
 
     const interaction = JSON.parse(body);
 
-    // Discord PING
     if (interaction.type === 1) {
       return Response.json({ type: 1 });
     }
 
-    // Slash commands
     if (interaction.type === 2) {
       ctx.waitUntil(processCommand(interaction, env));
       return Response.json({ type: 5 });
