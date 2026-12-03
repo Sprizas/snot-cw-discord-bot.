@@ -10,7 +10,10 @@ const COMMANDS = [
   {
     name: "hourly",
     description: "Check a clan member's hourly gain",
-    options: [{ name: "name", description: "Roblox username or display name", type: 3, required: true }]
+    options: [
+      { name: "user", description: "Select a linked Discord user", type: 6, required: false },
+      { name: "name", description: "Roblox username or display name (manual)", type: 3, required: false }
+    ]
   },
   {
     name: "stats",
@@ -201,6 +204,23 @@ function findMember(members, name) {
   return { member: matches[0] };
 }
 
+async function findLinkedRobloxUsername(env, discordId) {
+  if (!discordId) return null;
+
+  if (!env.HATCH_DB) {
+    throw new Error("Hatch Tracker database binding is missing.");
+  }
+
+  const link = await env.HATCH_DB.prepare(`
+    SELECT username
+    FROM discord_links
+    WHERE discord_id = ?
+    LIMIT 1
+  `).bind(String(discordId)).first();
+
+  return link?.username ? String(link.username).trim() : null;
+}
+
 function todayGain(member, entries) {
   const user = username(member).toLowerCase();
   const display = displayName(member).toLowerCase();
@@ -215,7 +235,7 @@ function todayGain(member, entries) {
     : member.todayGain ?? null;
 }
 
-async function processPoints(command, name, interaction, env) {
+async function processPoints(command, name, interaction, env, selectedUserId = null) {
   const data = await fetchClanData(env, "stats");
   const members = data.members || data.leaderboard || [];
 
@@ -258,11 +278,33 @@ async function processPoints(command, name, interaction, env) {
     return;
   }
 
+  // Resolve the selected Discord user's Roblox account for /hourly.
+  if (command === "hourly" && selectedUserId) {
+    const linkedUsername = await findLinkedRobloxUsername(
+      env,
+      selectedUserId
+    );
+
+    if (linkedUsername) {
+      name = linkedUsername;
+    } else if (!name) {
+      await editOriginal(
+        interaction,
+        env,
+        "That Discord user hasn't linked a Roblox account with Hatch Tracker yet. They can use **/link username**, or you can enter a Roblox username manually using the **name** option."
+      );
+      return;
+    }
+    // If no link exists but a manual name was entered, use that instead.
+  }
+
   if (!name) {
     await editOriginal(
       interaction,
       env,
-      "Please enter a Roblox username or display name."
+      command === "hourly"
+        ? "Please select a Discord user or enter a Roblox username."
+        : "Please enter a Roblox username or display name."
     );
     return;
   }
@@ -452,12 +494,21 @@ async function processRubies(command, name, interaction, env) {
 async function processCommand(interaction, env) {
   try {
     const command = interaction.data.name;
-    const name = interaction.data.options?.[0]?.value;
+    const options = interaction.data.options || [];
+
+    const name = options.find(option => option.name === "name")?.value || null;
+    const selectedUserId = options.find(option => option.name === "user")?.value || null;
 
     if (
       ["rank", "hourly", "stats", "hourlyrank"].includes(command)
     ) {
-      await processPoints(command, name, interaction, env);
+      await processPoints(
+        command,
+        name,
+        interaction,
+        env,
+        selectedUserId
+      );
     } else if (
       ["rubies", "rubiesrank", "rubiesstats", "rubiesdonations", "daily"].includes(command)
     ) {
