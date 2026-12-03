@@ -1,11 +1,16 @@
 
 name = "snot-cw-discord-bot"
 main = "src/index.js"
-compatibility_date = "2026-12-02"
+compatibility_date = "2026-12-03"
 
 [vars]
 APPLICATION_ID = "1577448825986093116"
 APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxK_qnLdWlSTfCJb8Wlp1HH6oGgbwdOEGxSxbntigwRu4ZHeK-rSMkGKudzyJjQ_sEk6g/exec"
+
+[[d1_databases]]
+binding = "HATCH_DB"
+database_name = "snot-hatch-tracker"
+database_id = "9213a88e-f044-4d7c-bed0-2ac39091d66d"
 
 [observability.logs]
 enabled = true
