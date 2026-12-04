@@ -57,6 +57,30 @@ const COMMANDS = [
     name: "daily",
     description: "Check a member's Rubies increase today",
     options: MEMBER_OPTIONS
+  },
+  {
+    name: "start",
+    description: "Start Clan Wars tracking",
+    default_member_permissions: "8",
+    options: [
+      {
+        type: 1,
+        name: "cw",
+        description: "Start CW tracking"
+      }
+    ]
+  },
+  {
+    name: "cw",
+    description: "Clan Wars tracking controls",
+    default_member_permissions: "8",
+    options: [
+      {
+        type: 1,
+        name: "end",
+        description: "Stop CW tracking"
+      }
+    ]
   }
 ];
 
@@ -167,6 +191,124 @@ async function fetchClanData(env, api) {
   return data;
 }
 
+// --------------------------------------------------
+// CW TRACKING CONTROL
+// --------------------------------------------------
+
+// Discord Administrator permission is bit 3 (value 8).
+function isAdministrator(interaction) {
+  const permissions = interaction.member?.permissions;
+
+  if (!permissions) return false;
+
+  try {
+    return (BigInt(permissions) & 8n) === 8n;
+  } catch {
+    return false;
+  }
+}
+
+async function setCWTracking(env, action) {
+  if (!env.CW_CONTROL_SECRET) {
+    throw new Error("CW_CONTROL_SECRET Cloudflare secret is missing.");
+  }
+
+  if (!env.APPS_SCRIPT_URL) {
+    throw new Error("APPS_SCRIPT_URL is missing.");
+  }
+
+  const response = await fetch(env.APPS_SCRIPT_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      action: action,
+      secret: env.CW_CONTROL_SECRET
+    })
+  });
+
+  const responseText = await response.text();
+
+  if (!response.ok) {
+    throw new Error(
+      `Apps Script control request failed: HTTP ${response.status}`
+    );
+  }
+
+  let result;
+
+  try {
+    result = JSON.parse(responseText);
+  } catch {
+    throw new Error(
+      "Apps Script control endpoint returned invalid JSON."
+    );
+  }
+
+  if (result.ok !== true) {
+    throw new Error(
+      "Apps Script rejected the tracking control request."
+    );
+  }
+
+  return result;
+}
+
+async function processTrackingCommand(
+  interaction,
+  env,
+  command,
+  subcommand
+) {
+  if (!isAdministrator(interaction)) {
+    await editOriginal(
+      interaction,
+      env,
+      "⛔ Only server administrators can control Clan Wars tracking."
+    );
+    return;
+  }
+
+  if (command === "start" && subcommand === "cw") {
+    const result = await setCWTracking(env, "start");
+
+    await editOriginal(
+      interaction,
+      env,
+      result.tracking
+        ? "✅ **Clan Wars tracking started.** Snapshots will resume on the next scheduled run."
+        : "⚠️ The tracker did not confirm that it started."
+    );
+
+    return;
+  }
+
+  if (command === "cw" && subcommand === "end") {
+    const result = await setCWTracking(env, "stop");
+
+    await editOriginal(
+      interaction,
+      env,
+      result.tracking === false
+        ? "🛑 **Clan Wars tracking stopped.** No new snapshots or hourly reports will be collected until `/start cw` is used."
+        : "⚠️ The tracker did not confirm that it stopped."
+    );
+
+    return;
+  }
+
+  await editOriginal(
+    interaction,
+    env,
+    "Unknown tracking command."
+  );
+}
+
+// --------------------------------------------------
+// GENERAL HELPERS
+// --------------------------------------------------
+
 function formatNumber(value) {
   if (value == null || !Number.isFinite(Number(value))) {
     return "Collecting data";
@@ -275,6 +417,10 @@ function todayGain(member, entries) {
     : member.todayGain ?? null;
 }
 
+// --------------------------------------------------
+// POINTS COMMANDS
+// --------------------------------------------------
+
 async function processPoints(
   command,
   name,
@@ -375,6 +521,10 @@ async function processPoints(
 
   await editOriginal(interaction, env, message);
 }
+
+// --------------------------------------------------
+// RUBIES COMMANDS
+// --------------------------------------------------
 
 async function processRubies(
   command,
@@ -541,10 +691,27 @@ async function processRubies(
   }
 }
 
+// --------------------------------------------------
+// COMMAND ROUTER
+// --------------------------------------------------
+
 async function processCommand(interaction, env) {
   try {
     const command = interaction.data.name;
     const options = interaction.data.options || [];
+
+    const subcommand = options.find(option => option.type === 1)?.name || null;
+
+    // Tracking commands
+    if (command === "start" || command === "cw") {
+      await processTrackingCommand(
+        interaction,
+        env,
+        command,
+        subcommand
+      );
+      return;
+    }
 
     const name =
       options.find(option => option.name === "name")?.value || null;
@@ -581,10 +748,14 @@ async function processCommand(interaction, env) {
     await editOriginal(
       interaction,
       env,
-      "Something went wrong while retrieving clan stats. Please try again later."
+      "Something went wrong while processing the command. Please try again later."
     );
   }
 }
+
+// --------------------------------------------------
+// WORKER ENTRY POINT
+// --------------------------------------------------
 
 export default {
   async fetch(request, env, ctx) {
